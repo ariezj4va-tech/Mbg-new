@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MBG SCANNER PRO</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    
+    <style>
+        :root { --primary: #2E7D32; --secondary: #1565C0; --accent: #FF6F00; --danger: #C62828; --bg: #F5F5F5; }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Poppins', sans-serif; }
+        body { background-color: #222; display: flex; justify-content: center; min-height: 100vh; }
+        .app-container { width: 100%; max-width: 430px; background: var(--bg); min-height: 100vh; position: relative; padding-bottom: 80px; }
+        header { background: var(--primary); color: white; padding: 20px; border-bottom-left-radius: 20px; border-bottom-right-radius: 20px; }
+        .page { display: none; padding: 15px; animation: fadeIn 0.3s ease; }
+        .active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        .card { background: white; border-radius: 12px; padding: 15px; margin-bottom: 15px; shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .btn { border: none; padding: 12px; border-radius: 10px; color: white; font-weight: 600; cursor: pointer; width: 100%; margin-bottom: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+        .btn-primary { background: var(--primary); }
+        .btn-secondary { background: var(--secondary); }
+        
+        /* Scanner View */
+        #reader { width: 100%; border-radius: 12px; overflow: hidden; border: none !important; }
+        #reader__dashboard_section_csr button { padding: 8px; border-radius: 5px; border: 1px solid #ccc; margin: 5px; }
+        
+        .bottom-nav { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 430px; background: white; display: flex; justify-content: space-around; padding: 12px 0; border-top: 1px solid #ddd; }
+        .nav-item { text-align: center; color: #777; font-size: 0.7rem; cursor: pointer; flex: 1; }
+        .nav-item.active-nav { color: var(--primary); font-weight: bold; }
+        .nav-item i { font-size: 1.2rem; display: block; }
+        .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 15px 0; }
+        .stat-card { padding: 10px; border-radius: 10px; color: white; text-align: center; }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <div id="page-dashboard" class="page active">
+        <header>
+            <h3>MBG SCANNER PRO</h3>
+            <p id="clock" style="font-size: 0.8rem; opacity: 0.8;"></p>
+        </header>
+        <div class="stats-grid">
+            <div class="stat-card" style="background: var(--secondary);"><div id="s-total" style="font-size:1.2rem; font-weight:bold;">0</div><div style="font-size:0.7rem;">Siswa</div></div>
+            <div class="stat-card" style="background: var(--primary);"><div id="s-ambil" style="font-size:1.2rem; font-weight:bold;">0</div><div style="font-size:0.7rem;">Ambil</div></div>
+        </div>
+        <button class="btn btn-primary" onclick="startScan('ambil')"><i class="fas fa-camera"></i> SCAN PENGAMBILAN</button>
+        <button class="btn btn-secondary" onclick="startScan('kembali')"><i class="fas fa-undo"></i> SCAN PENGEMBALIAN</button>
+    </div>
+
+    <div id="page-scan" class="page">
+        <div style="display:flex; align-items:center; gap:10px; margin-bottom:15px;">
+            <i class="fas fa-arrow-left" onclick="stopScan()"></i>
+            <h3 id="scan-title">SCAN</h3>
+        </div>
+        <div class="card">
+            <div id="reader"></div>
+        </div>
+        <div id="result-info" class="card" style="display:none; border-left: 5px solid var(--primary);">
+            <p id="res-kelas" style="font-weight:bold;"></p>
+            <p id="res-status" style="font-size:0.8rem;"></p>
+        </div>
+    </div>
+
+    <div id="page-kelas" class="page">
+        <h3>DATA KELAS</h3>
+        <div id="kelas-list" style="margin-top:15px;"></div>
+    </div>
+
+    <nav class="bottom-nav">
+        <div class="nav-item active-nav" onclick="nav('page-dashboard')"><i class="fas fa-home"></i>Home</div>
+        <div class="nav-item" onclick="nav('page-kelas')"><i class="fas fa-school"></i>Kelas</div>
+    </nav>
+</div>
+
+<script>
+    let db = JSON.parse(localStorage.getItem('mbg_pro_db')) || {
+        kelas: [
+            {nama: 'X TKR 1', jml: 36, ambil: 0},
+            {nama: 'X TKR 2', jml: 34, ambil: 0},
+            {nama: 'XI TKJ 1', jml: 32, ambil: 0}
+        ]
+    };
+    let scanner = null;
+    let currentMode = 'ambil';
+
+    function nav(id) {
+        document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+        document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active-nav'));
+        updateStats();
+        if(id === 'page-kelas') renderKelas();
+    }
+
+    function updateStats() {
+        document.getElementById('s-total').innerText = db.kelas.reduce((a,b)=>a+b.jml, 0);
+        document.getElementById('s-ambil').innerText = db.kelas.reduce((a,b)=>a+b.ambil, 0);
+        localStorage.setItem('mbg_pro_db', JSON.stringify(db));
+    }
+
+    function renderKelas() {
+        document.getElementById('kelas-list').innerHTML = db.kelas.map(k => `
+            <div class="card">
+                <b>${k.nama}</b> (${k.jml} Siswa) <br>
+                <small>Diambil: ${k.ambil}</small>
+            </div>
+        `).join('');
+    }
+
+    function startScan(mode) {
+        currentMode = mode;
+        document.getElementById('scan-title').innerText = "SCAN " + mode.toUpperCase();
+        nav('page-scan');
+        
+        scanner = new Html5QrcodeScanner("reader", { fps: 10, qrbox: 250 });
+        scanner.render(onScanSuccess);
+    }
+
+    function onScanSuccess(decodedText) {
+        const k = db.kelas.find(x => x.nama.toUpperCase() === decodedText.toUpperCase());
+        const resBox = document.getElementById('result-info');
+        
+        if(k) {
+            if(currentMode === 'ambil') k.ambil = k.jml;
+            else k.ambil = 0;
+            
+            document.getElementById('res-kelas').innerText = k.nama;
+            document.getElementById('res-status').innerText = "Berhasil dicatat: " + currentMode;
+            resBox.style.display = 'block';
+            resBox.style.borderColor = "var(--primary)";
+            
+            // Bunyi bip sukses (opsional)
+            updateStats();
+        } else {
+            document.getElementById('res-kelas').innerText = "Tidak Dikenal";
+            document.getElementById('res-status').innerText = "QR Code: " + decodedText;
+            resBox.style.display = 'block';
+            resBox.style.borderColor = "var(--danger)";
+        }
+    }
+
+    function stopScan() {
+        if(scanner) {
+            scanner.clear();
+            scanner = null;
+        }
+        nav('page-dashboard');
+    }
+
+    setInterval(() => {
+        document.getElementById('clock').innerText = new Date().toLocaleString('id-ID');
+    }, 1000);
+
+    updateStats();
+</script>
+</body>
+</html>
